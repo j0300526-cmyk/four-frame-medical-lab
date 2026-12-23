@@ -1,23 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
-export const Route = createFileRoute("/")({
-  component: Index,
+import { createFileRoute } from '@tanstack/react-router';
+import { AppShell } from '@/components/medvision/AppShell';
+export const Route = createFileRoute('/')({
+ validateSearch: (search: Record<string, unknown>): {module?:string} => typeof search['module']==='string'?{module:search['module']}:{},
+ head:()=>({meta:[{title:'MedVision Studio · Research Workspace'},{name:'description',content:'An interactive medical imaging research workstation with synthetic image visualization, annotation, and simulated registration.'},{property:'og:title',content:'MedVision Studio'},{property:'og:description',content:'Explore medical imaging research in a browser-local workspace. Research prototype — not for clinical use.'},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary_large_image'}]}),
+ component:Index,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
-}
+function Index(){const {module}=Route.useSearch();const valid=['Dashboard','Studies','Image Viewer','Annotation','Segmentation','Registration','3D Visualization','AI Analysis','Reports','Settings'];return <AppShell module={module&&valid.includes(module)?module:'Image Viewer'}/>}

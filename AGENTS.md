@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## MedVision architecture
+- Keep the medical research workspace in `src/components/medvision` and browser-safe data/state/adapters in `src/lib/medvision`; separate UI from synthetic rendering and future engine contracts.
+- Use Zustand session state without persistence for medical prototype edits; never upload medical files or invoke remote engines in the initial prototype.
+- Use the home route's optional `module` search parameter for workspace navigation so selected modules are shareable while the synchronized workstation stays mounted.
