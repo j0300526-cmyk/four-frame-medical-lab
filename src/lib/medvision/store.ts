@@ -1,13 +1,202 @@
-import { create } from 'zustand';
-import { vascularLabels, vesselAnchor } from './vascular';
-export type Label = { id: number; name: string; color: string; visible: boolean };
-export const studies = [
-  { id: 'MV-2024-001', name: 'Cerebral angiography', modality: 'MR', date: 'Oct 24, 2024', series: 'TOF · 3D angiography', dimensions: '512 × 512 × 160' },
-  { id: 'MV-2024-002', name: 'Brain structural MRI', modality: 'MR', date: 'Oct 22, 2024', series: 'T1 · Structural', dimensions: '256 × 256 × 192' },
-  { id: 'MV-2024-003', name: 'Intracranial vessels', modality: 'CT', date: 'Oct 18, 2024', series: 'CTA · Arterial phase', dimensions: '512 × 512 × 240' },
-];
-export const initialLabels: Label[] = vascularLabels;
-export function clampSlice(value: number) { return Math.max(1, Math.min(160, Math.round(value))); }
-export function zoomAt(z: number, x: number, y: number, px: number, py: number, delta: number) { const next = Math.max(.5,Math.min(5,z*Math.exp(-delta*.0015))); const k = next/z; return {z:next,x:px-(px-x)*k,y:py-(py-y)*k}; }
-type State = { cross: {x:number;y:number}; setCross:(p:{x:number;y:number})=>void; isolated:boolean; focused:boolean; mip:boolean; slab:number; layer:string; gt:boolean; prediction:boolean; fp:boolean; fn:boolean; setIsolated:()=>void; setFocused:()=>void; setMip:()=>void; setSlab:(n:number)=>void; setLayer:(s:string)=>void; toggleLayer:(key:"gt"|"prediction"|"fp"|"fn")=>void; window: number; level: number; comparison: string; split: number; setWindow:(n:number)=>void; setLevel:(n:number)=>void; setComparison:(s:string)=>void; setSplit:(n:number)=>void; labels: Label[]; selected: number; tool: string; opacity: number; brush: number; slices: number[]; sync: boolean; resetVersion: number; history: Label[][]; future: Label[][]; setTool: (tool:string)=>void; setSelected:(id:number)=>void; setOpacity:(n:number)=>void; setBrush:(n:number)=>void; setSync:()=>void; setSlice:(i:number,n:number)=>void; updateLabel:(id:number,patch:Partial<Label>)=>void; addLabel:(name:string)=>void; deleteLabel:(id:number)=>void; undo:()=>void; redo:()=>void; reset:()=>void; };
-export const useStudio = create<State>((set)=>({cross:{x:50,y:50},setCross:cross=>set({cross}),isolated:false,focused:false,mip:false,slab:12,layer:"Patient CTA",gt:true,prediction:true,fp:false,fn:false,setIsolated:()=>set(s=>({isolated:!s.isolated})),setFocused:()=>set(s=>({focused:!s.focused})),setMip:()=>set(s=>({mip:!s.mip})),setSlab:slab=>set({slab}),setLayer:layer=>set({layer}),toggleLayer:key=>set(s=>({[key]:!s[key]})),window:400,level:40,comparison:'Original image',split:50,setWindow:window=>set({window}),setLevel:level=>set({level}),setComparison:comparison=>set({comparison}),setSplit:split=>set({split}),labels:initialLabels,selected:5,tool:'Crosshair',opacity:65,brush:12,slices:[80,96,64],sync:true,resetVersion:0,history:[],future:[],setTool:tool=>set({tool}),setSelected:selected=>set({selected,cross:vesselAnchor(selected)}),setOpacity:opacity=>set({opacity}),setBrush:brush=>set({brush}),setSync:()=>set(s=>({sync:!s.sync})),setSlice:(i,n)=>set(s=>({slices:s.slices.map((v,j)=>s.sync||j===i?clampSlice(n):v)})),updateLabel:(id,patch)=>set(s=>({history:[...s.history,s.labels],future:[],labels:s.labels.map(l=>l.id===id?{...l,...patch}:l)})),addLabel:name=>set(s=>({history:[...s.history,s.labels],future:[],labels:[...s.labels,{id:Math.max(-1,...s.labels.map(l=>l.id))+1,name,color:'#68d7b1',visible:true}]})),deleteLabel:id=>set(s=>({history:[...s.history,s.labels],future:[],labels:s.labels.filter(l=>l.id!==id)})),undo:()=>set(s=>{const previous=s.history.at(-1);return previous?{labels:previous,history:s.history.slice(0,-1),future:[...s.future,s.labels]}:{};}),redo:()=>set(s=>{const next=s.future.at(-1);return next?{labels:next,future:s.future.slice(0,-1),history:[...s.history,s.labels]}:{};}),reset:()=>set(s=>({cross:{x:50,y:50},focused:false,isolated:false,slices:[80,96,64],window:400,level:40,resetVersion:s.resetVersion+1,tool:'Crosshair'}))}));
+import { create } from "zustand";
+import type { NVImage } from "@niivue/niivue";
+import type { Parsed } from "./nifti";
+import { alignmentError, center, sliceAt, voxelToWorld, worldToVoxel, type Point } from "./spatial";
+import { vesselDefinitions } from "./vascular";
+
+export const roles = {
+  patient: "Patient CTA / MRA",
+  gt: "Ground Truth",
+  prediction: "Prediction",
+  atlas: "Reference Atlas",
+  registered: "Registered volume",
+  registeredMask: "Registered mask",
+};
+export type Role = keyof typeof roles;
+export const roleKeys = Object.keys(roles) as Role[];
+export const isMask = (r: Role) => r === "gt" || r === "prediction" || r === "registeredMask";
+export type Volume = Omit<Parsed, "buffer"> & { image: NVImage; bytes: number };
+type Files = Partial<Record<Role, Volume>>;
+type Display = {
+  files: Files;
+  base: Role | null;
+  overlay: Role | null;
+  world: Point;
+  width: number;
+  level: number;
+  selected: number | null;
+  isolated: boolean;
+  opacity: number;
+  colors: Record<number, string>;
+  hidden: number[];
+  topcow: boolean;
+  focusVersion: number;
+  tool: string;
+};
+type Viewer = Display & {
+  put: (role: Role, v: Volume | null) => void;
+  show: (role: Role) => void;
+  clear: () => void;
+  goTo: (point: Point) => void;
+  slice: (plane: number, n: number) => void;
+  focus: (id: number | null) => void;
+  reset: () => void;
+};
+function empty(): Display {
+  return {
+    files: {},
+    base: null,
+    overlay: null,
+    world: [0, 0, 0],
+    width: 1,
+    level: 0,
+    selected: null,
+    isolated: false,
+    opacity: 70,
+    colors: {},
+    hidden: [],
+    topcow: false,
+    focusVersion: 0,
+    tool: "Crosshair",
+  };
+}
+export function baseOf(s: Display) {
+  return s.base ? s.files[s.base] : undefined;
+}
+export function overlayOf(s: Display) {
+  return s.overlay ? s.files[s.overlay] : undefined;
+}
+export function blocked(s: Display, role: Role) {
+  const base = baseOf(s),
+    mask = s.files[role];
+  if (!mask || !isMask(role)) return null;
+  return base ? alignmentError(base.grid, mask.grid) : "Load a background first";
+}
+export function windowFor(v: Volume) {
+  const [min, max] = v.range;
+  return { width: max - min, level: (min + max) / 2 };
+}
+function switchBase(s: Display, base: Role | null) {
+  const v = base ? s.files[base] : undefined;
+  const inside =
+    v &&
+    s.base &&
+    worldToVoxel(v.grid, s.world).every((n, i) => n >= 0 && n <= v.grid.dims[i]! - 1);
+  const overlay = s.overlay && !blocked({ ...s, base }, s.overlay) ? s.overlay : null;
+  return {
+    base,
+    overlay,
+    world: v && !inside ? center(v.grid) : s.world,
+    ...(v ? windowFor(v) : {}),
+    selected: null,
+    isolated: false,
+    focusVersion: s.focusVersion + 1,
+  };
+}
+export function labelFor(s: Display, id: number) {
+  const def = s.topcow ? vesselDefinitions.find((v) => v.id === id) : undefined;
+  return {
+    id,
+    name: def?.name ?? "Label " + id,
+    full: def?.full ?? "Mask class " + id,
+    color:
+      s.colors[id] ??
+      def?.color ??
+      "#" + (((id * 0x9e3779) & 0xffffff) | 0x505050).toString(16).padStart(6, "0"),
+  };
+}
+
+// Keeping demo state in a different store prevents synthetic edits, metrics
+// or screen percentages from being carried into the local image session.
+export const useViewer = create<Viewer>((set, get) => ({
+  ...empty(),
+  clear: () => set(empty()),
+  put: (role, v) =>
+    set((s) => {
+      const files = { ...s.files };
+      if (v) files[role] = v;
+      else delete files[role];
+      if (!Object.keys(files).length) return empty();
+      const next = { ...s, files };
+      if (isMask(role)) {
+        if (v && !blocked(next, role))
+          return {
+            files,
+            overlay: role,
+            selected: null,
+            isolated: false,
+            hidden: [],
+            focusVersion: s.focusVersion + 1,
+          };
+        if (role === s.overlay)
+          return {
+            files,
+            overlay: null,
+            selected: null,
+            isolated: false,
+            focusVersion: s.focusVersion + 1,
+          };
+      } else if (v || role === s.base) {
+        const base = v ? role : (roleKeys.find((k) => !isMask(k) && files[k]) ?? null);
+        const change = switchBase(next, base);
+        if (!s.base && base)
+          change.overlay =
+            roleKeys.find((k) => isMask(k) && files[k] && !blocked({ ...next, base }, k)) ?? null;
+        return { files, ...change };
+      }
+      return { files };
+    }),
+  show: (role) =>
+    set((s) => {
+      if (!s.files[role] || blocked(s, role)) return {};
+      if (!isMask(role)) return switchBase(s, role);
+      return {
+        overlay: role === s.overlay ? null : role,
+        selected: null,
+        isolated: false,
+        hidden: [],
+        focusVersion: s.focusVersion + 1,
+      };
+    }),
+  goTo: (world) => {
+    const v = baseOf(get());
+    if (!v || !world.every(Number.isFinite)) return;
+    const p = worldToVoxel(v.grid, world).map((n, i) =>
+      Math.max(0, Math.min(v.grid.dims[i]! - 1, n)),
+    ) as Point;
+    set({ world: voxelToWorld(v.grid, p) });
+  },
+  slice: (plane, n) => {
+    const s = get(),
+      v = baseOf(s);
+    if (v && plane >= 0 && plane <= 2) set({ world: sliceAt(v.grid, s.world, plane).move(n) });
+  },
+  focus: (id) =>
+    set((s) => {
+      if (id === null) return { selected: null, isolated: false, focusVersion: s.focusVersion + 1 };
+      const mask = overlayOf(s),
+        region = mask?.regions?.[id];
+      if (!mask || !region) return {};
+      return {
+        selected: id,
+        world: voxelToWorld(mask.grid, region.target),
+        focusVersion: s.focusVersion + 1,
+        hidden: s.hidden.filter((i) => i !== id),
+      };
+    }),
+  reset: () =>
+    set((s) => {
+      const v = baseOf(s);
+      return v
+        ? {
+            ...windowFor(v),
+            world: center(v.grid),
+            selected: null,
+            isolated: false,
+            tool: "Crosshair",
+            focusVersion: s.focusVersion + 1,
+          }
+        : {};
+    }),
+}));
+export type ViewerState = ReturnType<typeof useViewer.getState>;

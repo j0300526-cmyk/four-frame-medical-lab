@@ -82,10 +82,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Vascular Studio" },
-      { name: "description", content: "Browser-local medical imaging research workspace. Research prototype — not for clinical use." },
+      {
+        name: "description",
+        content:
+          "Browser-local medical imaging research workspace. Research prototype — not for clinical use.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Vascular Studio" },
-      { property: "og:description", content: "Browser-local medical imaging research workspace. Research prototype — not for clinical use." },
+      {
+        property: "og:description",
+        content:
+          "Browser-local medical imaging research workspace. Research prototype — not for clinical use.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
