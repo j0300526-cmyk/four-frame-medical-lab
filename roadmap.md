@@ -1,9 +1,9 @@
 # Current work
-- [x] Create the viewer, study explorer, segmentation, and theme controls.
-- [x] Add registration, simulated AI, research reports, and adapter interfaces.
-- [x] Verify interactions, tests, and final screen.
+- [x] Rebrand and specialize the existing workspace with Data and Vessel Explorers.
+- [x] Add synchronized vessel focus, layers, MIP simulation, and comparison controls.
+- [x] Add evaluation, mock metric CSV export, and verify existing/new interactions.
 
-# Explicitly planned integrations
-- Real NIfTI/DICOM/NRRD rendering and mesh import require a volume/mesh adapter.
-- Actual registration and AI inference require a connected research engine.
-- Voxel-mask export, screenshot export, and polygon/measurement tools remain labeled as planned.
+# Integration boundaries
+- Patient images stay local. Real volume rendering and registration require future NiiVue/FastAPI adapters.
+- Vessel geometry, MIP, error maps, and algorithm metrics are synthetic demonstrations, not patient-derived computations.
+- Existing planned mask/screenshot exports and measurement tools remain labeled as planned.
